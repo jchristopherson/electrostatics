@@ -1,5 +1,6 @@
 set(output_file "${WORKDIR}/mems_parallel_plate.vtu")
-if(EXISTS "${output_file}")
+set(csv_file "${WORKDIR}/mems_parallel_plate.csv")
+if(EXISTS "${output_file}" OR EXISTS "${csv_file}")
     message(FATAL_ERROR "Refusing to overwrite ${output_file}")
 endif()
 execute_process(
@@ -43,6 +44,13 @@ endif()
 if(NOT EXISTS "${output_file}")
     message(FATAL_ERROR "Example did not produce a VTU file")
 endif()
+if(NOT EXISTS "${csv_file}")
+    message(FATAL_ERROR "Example did not produce a CSV file")
+endif()
+file(STRINGS "${csv_file}" csv_header LIMIT_COUNT 1)
+if(NOT csv_header STREQUAL "node,x_m,y_m,potential_V,Ex_V_per_m,Ey_V_per_m")
+    message(FATAL_ERROR "Unexpected CSV header: ${csv_header}")
+endif()
 file(READ "${output_file}" vtu)
 if(NOT vtu MATCHES "NumberOfPoints=\"9455\" NumberOfCells=\"9024\"" OR
    NOT vtu MATCHES "Name=\"potential\"" OR
@@ -60,4 +68,4 @@ if(NOT geometry_result STREQUAL "0")
     message(FATAL_ERROR
         "Invalid example geometry: ${geometry_output}${geometry_error}")
 endif()
-file(REMOVE "${output_file}")
+file(REMOVE "${output_file}" "${csv_file}")

@@ -40,3 +40,8 @@ main = "electrostatics_static_tests.f90"
 name = "electrostatics_vtu_tests"
 source-dir = "test/vtu"
 main = "electrostatics_vtu_tests.f90"
+
+[[test]]
+name = "electrostatics_object_tests"
+source-dir = "test/object"
+main = "electrostatics_object_tests.f90"

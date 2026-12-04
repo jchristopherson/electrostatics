@@ -1,9 +1,107 @@
 ! Copyright 2026 Jason Christopherson
 ! SPDX-License-Identifier: MIT
+module electrostatics_static_test_support
+    use iso_fortran_env, only : real64
+    use electrostatics, only : finite_element_mesh, triangle3, triangle6, &
+        quadrilateral4, quadrilateral9, boundary_condition, &
+        boundary_condition_set, potential_condition, &
+        object_solve => solve_static, object_field => recover_electric_field, &
+        progress_callback
+    implicit none
+    private
+    public :: solve_static
+    public :: recover_electric_field
+
+    type, extends(boundary_condition) :: test_nodal_load
+        real(real64), allocatable :: values(:)
+    contains
+        procedure :: apply => apply_test_load
+    end type
+contains
+    function make_mesh(xy, elements) result(mesh)
+        real(real64), intent(in) :: xy(:,:)
+        integer, intent(in) :: elements(:,:)
+        type(finite_element_mesh) :: mesh
+        type(triangle3) :: t3
+        type(triangle6) :: t6
+        type(quadrilateral4) :: q4
+        type(quadrilateral9) :: q9
+        integer :: e
+        call mesh%initialize(xy, size(elements,2))
+        do e = 1, size(elements,2)
+            select case (size(elements,1))
+            case (3)
+                call t3%initialize(elements(:,e))
+                call mesh%assign_element(e, t3)
+            case (4)
+                call q4%initialize(elements(:,e))
+                call mesh%assign_element(e, q4)
+            case (6)
+                call t6%initialize(elements(:,e))
+                call mesh%assign_element(e, t6)
+            case (9)
+                call q9%initialize(elements(:,e))
+                call mesh%assign_element(e, q9)
+            case default
+                error stop "unsupported test element"
+            end select
+        end do
+    end function
+
+    subroutine solve_static(xy, elements, permittivity, charge, fixed, &
+        prescribed, potential, progress, boundary_load)
+        real(real64), intent(in) :: xy(:,:), permittivity(:), charge(:)
+        integer, intent(in) :: elements(:,:)
+        logical, intent(in) :: fixed(:)
+        real(real64), intent(in) :: prescribed(:)
+        real(real64), intent(out) :: potential(:)
+        procedure(progress_callback), optional :: progress
+        real(real64), intent(in), optional :: boundary_load(:)
+        type(finite_element_mesh) :: mesh
+        type(boundary_condition_set) :: conditions
+        type(potential_condition) :: condition
+        type(test_nodal_load) :: nodal_load
+        integer :: i
+        if (present(boundary_load)) then
+            if (size(boundary_load) /= size(fixed)) &
+                error stop "invalid boundary load dimensions"
+            nodal_load%values = boundary_load
+            call conditions%add(nodal_load)
+        end if
+        mesh = make_mesh(xy, elements)
+        do i = 1, size(fixed)
+            if (.not.fixed(i)) cycle
+            call condition%on_nodes([i], prescribed(i))
+            call conditions%add(condition)
+        end do
+        call object_solve(mesh, permittivity, charge, conditions, potential, &
+            progress)
+    end subroutine
+
+    subroutine apply_test_load(this, mesh, fixed, prescribed, load)
+        class(test_nodal_load), intent(in) :: this
+        type(finite_element_mesh), intent(in) :: mesh
+        logical, intent(inout) :: fixed(:)
+        real(real64), intent(inout) :: prescribed(:), load(:)
+        load = load + this%values
+    end subroutine
+
+    subroutine recover_electric_field(xy, elements, potential, field)
+        real(real64), intent(in) :: xy(:,:), potential(:)
+        integer, intent(in) :: elements(:,:)
+        real(real64), intent(out) :: field(:,:)
+        type(finite_element_mesh) :: mesh
+        mesh = make_mesh(xy, elements)
+        call object_field(mesh, potential, field)
+    end subroutine
+end module
+
 program electrostatics_static_tests
     use iso_fortran_env, only : real64
-    use electrostatics, only : element_matrices, solve_static, set_potential, &
-        add_surface_charge, add_normal_displacement, element_electric_field, &
+    use electrostatics_elements, only : element_matrices, element_electric_field
+    use electrostatics_boundary, only : set_potential, add_surface_charge, &
+        add_normal_displacement
+    use electrostatics_static_test_support, only : solve_static, &
         recover_electric_field
     implicit none
     real(real64) :: xy(2,9), phi(9), expected(9), eps(4), rho(4)

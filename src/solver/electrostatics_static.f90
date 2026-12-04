@@ -4,7 +4,8 @@ module electrostatics_static
     !! Two-dimensional, scalar-potential electrostatic finite elements.
     use iso_fortran_env, only : real64
     use ieee_arithmetic, only : ieee_is_finite
-    use electrostatics_elements, only : element_matrices
+    use electrostatics_mesh, only : finite_element_mesh
+    use electrostatics_boundary_types, only : boundary_condition_set
     use linalg, only : csr_matrix, create_empty_csr_matrix, &
         sparse_direct_solve
     implicit none
@@ -26,64 +27,65 @@ module electrostatics_static
 
 contains
 ! ------------------------------------------------------------------------------
-    subroutine solve_static(xy, elements, permittivity, charge, fixed, &
-        prescribed, potential, progress, boundary_load)
+    subroutine solve_static(mesh, permittivity, charge, conditions, &
+        potential, progress)
         !! Solves the 2D static Poisson problem per unit out-of-plane depth.
-        !! All elements must have the same supported node count and positive
-        !! Jacobians. Unspecified boundary flux is zero. Every connected
+        !! Elements may have different types. Unspecified boundary flux is
+        !! zero. Every connected
         !! component must be anchored by a prescribed potential. Invalid
         !! inputs and failed linear solves terminate with ERROR STOP.
-        real(real64), intent(in), dimension(:,:) :: xy
-            !! Nodal coordinates in metres, shape (2, number of nodes).
-        integer, intent(in), dimension(:,:) :: elements
-            !! One-based Gmsh-ordered connectivity, one element per column.
+        type(finite_element_mesh), intent(in) :: mesh
+            !! Fully populated finite-element mesh.
         real(real64), intent(in), dimension(:) :: permittivity
             !! Positive absolute permittivity in F/m for each element.
         real(real64), intent(in), dimension(:) :: charge
             !! Volume charge density in C/m**3 for each element.
-        logical, intent(in), dimension(:) :: fixed
-            !! True for nodes with prescribed potential.
-        real(real64), intent(in), dimension(:) :: prescribed
-            !! Prescribed nodal potentials in volts; ignored at free nodes.
+        type(boundary_condition_set), intent(in) :: conditions
+            !! Independent boundary conditions resolved against the mesh.
         real(real64), intent(out), dimension(:) :: potential
             !! Computed nodal potential in volts.
         procedure(progress_callback), optional :: progress
             !! Receives stage progress events on the calling thread.
-        real(real64), intent(in), optional, dimension(:) :: boundary_load
-            !! Nodal boundary loads in C/m, added to the free-node RHS.
-            !! Contributions at prescribed nodes affect reactions only.
         type(csr_matrix) :: matrix
         real(real64), allocatable :: ke(:,:,:), fe(:,:), rhs(:), values(:)
         real(real64), allocatable :: solution(:), residual(:)
+        real(real64), allocatable :: prescribed(:), boundary_load(:)
         integer, allocatable :: counts(:), offsets(:), used(:), cols(:)
         integer, allocatable :: parent(:), free_index(:), free_node(:)
-        logical, allocatable :: anchored(:)
+        integer, allocatable :: elements(:,:), node_counts(:), nodes(:)
+        logical, allocatable :: anchored(:), fixed(:)
         integer :: n, m, ne, e, a, b, row, col, pos, k, nnz, tmp
         integer :: root, other, first, last, nf
         real(real64) :: value
 
-        n = size(xy, 2)
-        m = size(elements, 1)
-        ne = size(elements, 2)
-        if (size(xy, 1) /= 2 .or. n == 0 .or. ne == 0) &
-            error stop "invalid mesh dimensions"
-        if (m /= 3 .and. m /= 4 .and. m /= 6 .and. m /= 9) &
-            error stop "unsupported element"
+        call mesh%validate()
+        if (size(mesh%coordinates,1) /= 2) error stop "coordinates must be 2D"
+        n = size(mesh%coordinates, 2)
+        ne = size(mesh%elements)
         if (size(permittivity) /= ne .or. size(charge) /= ne) &
             error stop "invalid material dimensions"
-        if (size(fixed) /= n .or. size(prescribed) /= n .or. &
-            size(potential) /= n) error stop "invalid nodal dimensions"
-        if (any(elements < 1) .or. any(elements > n)) &
-            error stop "invalid connectivity"
+        if (.not.all(ieee_is_finite(permittivity)) .or. &
+            any(permittivity <= 0.0d0)) error stop "invalid permittivity"
+        if (.not.all(ieee_is_finite(charge))) error stop "invalid charge"
+        if (size(potential) /= n) error stop "invalid nodal dimensions"
+        allocate(node_counts(ne))
+        do e = 1, ne
+            node_counts(e) = mesh%elements(e)%element%node_count()
+        end do
+        m = maxval(node_counts)
+        allocate(elements(m,ne), source=0)
+        do e = 1, ne
+            nodes = mesh%elements(e)%element%connectivity()
+            elements(1:node_counts(e),e) = nodes
+        end do
+        allocate(fixed(n), source=.false.)
+        allocate(prescribed(n), boundary_load(n), source=0.0d0)
+        call conditions%apply(mesh, fixed, prescribed, boundary_load)
         if (.not.any(fixed)) error stop "potential must be anchored"
         if (.not.all(ieee_is_finite(prescribed) .or. .not.fixed)) &
             error stop "invalid prescribed potential"
-        if (present(boundary_load)) then
-            if (size(boundary_load) /= n) &
-                error stop "invalid boundary load dimensions"
-            if (.not.all(ieee_is_finite(boundary_load))) &
-                error stop "invalid boundary load"
-        end if
+        if (.not.all(ieee_is_finite(boundary_load))) &
+            error stop "invalid boundary load"
 
         ! Union nodes sharing an element, then require a prescribed potential
         ! in each component to remove its constant-potential null mode.
@@ -92,8 +94,8 @@ contains
             parent(row) = row
         end do
         do e = 1, ne
-            do a = 1, m
-                do b = a+1, m
+            do a = 1, node_counts(e)
+                do b = a+1, node_counts(e)
                     if (elements(a,e) == elements(b,e)) &
                         error stop "repeated element node"
                 end do
@@ -131,14 +133,24 @@ contains
         do first = 1, ne, 256
             last = min(first + 255, ne)
             !$omp parallel do default(none) &
-            !$omp shared(xy,elements,permittivity,charge,ke,fe,first,last) &
+            !$omp shared(mesh,elements,node_counts,permittivity,charge,ke,fe) &
+            !$omp shared(first,last) &
             !$omp private(e)
             do e = first, last
-                call element_matrices(xy(:,elements(:,e)), &
-                    permittivity(e), charge(e), ke(:,:,e), fe(:,e))
+                call mesh%elements(e)%element%matrices( &
+                    mesh%coordinates(:,elements(1:node_counts(e),e)), &
+                    permittivity(e), charge(e), &
+                    ke(1:node_counts(e),1:node_counts(e),e), &
+                    fe(1:node_counts(e),e))
             end do
             !$omp end parallel do
             if (present(progress)) call progress("elements", last, ne)
+        end do
+        do e = 1, ne
+            if (.not.all(ieee_is_finite(ke(1:node_counts(e), &
+                1:node_counts(e),e))) .or. &
+                .not.all(ieee_is_finite(fe(1:node_counts(e),e)))) &
+                error stop "invalid element operator"
         end do
 
         if (present(progress)) call progress("assembly", 0, ne)
@@ -165,10 +177,10 @@ contains
         allocate(counts(nf), offsets(nf+1), used(nf))
         counts = 1
         do e = 1, ne
-            do a = 1, m
+            do a = 1, node_counts(e)
                 row = free_index(elements(a,e))
                 if (row == 0) cycle
-                counts(row) = counts(row) + m
+                counts(row) = counts(row) + node_counts(e)
             end do
         end do
         offsets(1) = 1
@@ -180,20 +192,18 @@ contains
         values = 0.0d0
         used = 1
         rhs = 0.0d0
-        if (present(boundary_load)) then
-            do row = 1, nf
-                rhs(row) = boundary_load(free_node(row))
-            end do
-        end if
+        do row = 1, nf
+            rhs(row) = boundary_load(free_node(row))
+        end do
         do row = 1, nf
             cols(offsets(row)) = row
         end do
         do e = 1, ne
-            do a = 1, m
+            do a = 1, node_counts(e)
                 row = free_index(elements(a,e))
                 if (row == 0) cycle
                 rhs(row) = rhs(row) + fe(a,e)
-                do b = 1, m
+                do b = 1, node_counts(e)
                     col = elements(b,e)
                     if (fixed(col)) then
                         ! Move K_free,fixed * phi_fixed to the load vector.

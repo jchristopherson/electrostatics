@@ -3,8 +3,9 @@
 program mems_parallel_plate
     !! Static 2D parallel-plate actuator with fringing in surrounding air.
     use iso_fortran_env, only : real64
-    use electrostatics, only : solve_static, set_potential, &
-        element_matrices, recover_electric_field, write_vtu
+    use electrostatics, only : solve_static, recover_electric_field, &
+        finite_element_mesh, quadrilateral4, boundary_condition_set, &
+        potential_condition, vtu_writer, csv_writer
     implicit none
     real(real64), parameter :: eps0 = 8.8541878128d-12
     real(real64), parameter :: voltage = 300.0d0
@@ -18,10 +19,15 @@ program mems_parallel_plate
     real(real64) :: total_charge, low_charge, capacitance, force
     real(real64) :: ideal_capacitance, ideal_force, dx, dy_below, dy_above
     real(real64) :: below(2), above(2)
-    real(real64), allocatable :: x(:), y(:), xy(:,:), phi(:), prescribed(:)
+    real(real64), allocatable :: x(:), y(:), xy(:,:), phi(:)
     real(real64), allocatable :: permittivity(:), rho(:), field(:,:)
     integer, allocatable :: elements(:,:), low_nodes(:), high_nodes(:), ids(:,:)
-    logical, allocatable :: fixed(:)
+    type(finite_element_mesh) :: mesh
+    type(quadrilateral4) :: quad
+    type(boundary_condition_set) :: conditions
+    type(potential_condition) :: potential_bc
+    type(vtu_writer) :: vtu
+    type(csv_writer) :: csv
     integer :: nx, ny, plate_start, plate_end, low_bottom, low_top
     integer :: high_bottom, high_top, i, j, e, a, n, k, num_cells
 
@@ -62,7 +68,7 @@ program mems_parallel_plate
     num_cells = nx*ny - (plate_end-plate_start) * &
         ((low_top-low_bottom)+(high_top-high_bottom))
     allocate(xy(2,n), elements(4,num_cells))
-    allocate(phi(size(xy,2)), prescribed(size(xy,2)), fixed(size(xy,2)))
+    allocate(phi(size(xy,2)))
     allocate(permittivity(num_cells), rho(num_cells))
     allocate(low_nodes(2*(plate_end-plate_start+1)+2*(low_top-low_bottom-1)))
     allocate(high_nodes(2*(plate_end-plate_start+1)+ &
@@ -101,29 +107,35 @@ program mems_parallel_plate
         high_nodes(k+2*j-1) = node(plate_start,high_bottom+j)
         high_nodes(k+2*j) = node(plate_end,high_bottom+j)
     end do
-    fixed = .false.
-    prescribed = 0.0d0
+    call mesh%initialize(xy, num_cells)
+    do e = 1, num_cells
+        call quad%initialize(elements(:,e))
+        call mesh%assign_element(e, quad)
+    end do
+    call mesh%define_node_set("lower electrode", low_nodes)
+    call mesh%define_node_set("upper electrode", high_nodes)
     permittivity = eps0
     rho = 0.0d0
-    call set_potential(low_nodes, 0.0d0, fixed, prescribed)
-    call set_potential(high_nodes, voltage, fixed, prescribed)
+    call potential_bc%on_boundary("lower electrode", 0.0d0)
+    call conditions%add(potential_bc)
+    call potential_bc%on_boundary("upper electrode", voltage)
+    call conditions%add(potential_bc)
     print '(a,i0,a,i0)', "Nodes: ", size(xy,2), "; elements: ", size(elements,2)
-    call solve_static(xy, elements, permittivity, rho, fixed, prescribed, &
-        phi, progress)
+    call solve_static(mesh, permittivity, rho, conditions, phi, progress)
 
     ! Element residuals at constrained nodes are electrode charges per unit
     ! depth. Including both faces and end walls captures fringing charge.
     total_charge = 0.0d0
     low_charge = 0.0d0
     do e = 1, size(elements,2)
-        call element_matrices(xy(:,elements(:,e)), eps0, 0.0d0, ke, fe)
+        call mesh%elements(e)%element%matrices( &
+            xy(:,elements(:,e)), eps0, 0.0d0, ke, fe)
         reaction = matmul(ke, phi(elements(:,e))) - fe
         do a = 1, 4
             n = elements(a,e)
-            if (.not.fixed(n)) cycle
-            if (prescribed(n) == voltage) then
+            if (any(high_nodes == n)) then
                 total_charge = total_charge + reaction(a)*depth
-            else
+            else if (any(low_nodes == n)) then
                 low_charge = low_charge + reaction(a)*depth
             end if
         end do
@@ -163,9 +175,10 @@ program mems_parallel_plate
     print '(a,es14.6,a)', "Ideal parallel-plate force: ", &
         ideal_force*1.0d6, " uN"
     allocate(field(2,size(phi)))
-    call recover_electric_field(xy, elements, phi, field)
-    call write_vtu("mems_parallel_plate.vtu", xy, elements, phi, field)
-    print '(a)', "Wrote mems_parallel_plate.vtu"
+    call recover_electric_field(mesh, phi, field)
+    call vtu%write("mems_parallel_plate.vtu", mesh, phi, field)
+    call csv%write("mems_parallel_plate.csv", mesh, phi, field)
+    print '(a)', "Wrote mems_parallel_plate.vtu and mems_parallel_plate.csv"
 contains
 ! ------------------------------------------------------------------------------
     integer function node(i, j) result(index)

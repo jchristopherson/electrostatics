@@ -3,7 +3,8 @@
 program electrostatics_vtu_tests
     use iso_fortran_env, only : real64, int64
     use ieee_arithmetic, only : ieee_value, ieee_quiet_nan
-    use electrostatics, only : write_vtu
+    use electrostatics, only : finite_element_mesh, triangle3, triangle6, &
+        quadrilateral4, quadrilateral9, vtu_writer
     implicit none
     real(real64) :: xy(3,9), potential(9), field(3,9)
     integer :: elements(9,2), i, j, m, cell_type, unit, ios, clock, attempt
@@ -97,6 +98,43 @@ program electrostatics_vtu_tests
     close(unit, status="delete", iostat=ios)
     if (ios /= 0) error stop "could not remove VTU test file"
 contains
+! ------------------------------------------------------------------------------
+    subroutine write_vtu(path, coords, cells, phi, field)
+        !! Constructs a mesh and exercises the object-oriented VTU writer.
+        character(len=*), intent(in) :: path
+        real(real64), intent(in), dimension(:,:) :: coords
+        integer, intent(in), dimension(:,:) :: cells
+        real(real64), intent(in), dimension(:) :: phi
+        real(real64), intent(in), optional, dimension(:,:) :: field
+        type(finite_element_mesh) :: mesh
+        type(triangle3) :: t3
+        type(triangle6) :: t6
+        type(quadrilateral4) :: q4
+        type(quadrilateral9) :: q9
+        type(vtu_writer) :: writer
+        integer :: e
+        call mesh%initialize(coords, size(cells,2))
+        do e = 1, size(cells,2)
+            select case (size(cells,1))
+            case (3)
+                call t3%initialize(cells(:,e))
+                call mesh%assign_element(e, t3)
+            case (4)
+                call q4%initialize(cells(:,e))
+                call mesh%assign_element(e, q4)
+            case (6)
+                call t6%initialize(cells(:,e))
+                call mesh%assign_element(e, t6)
+            case (9)
+                call q9%initialize(cells(:,e))
+                call mesh%assign_element(e, q9)
+            case default
+                error stop "unsupported VTU element"
+            end select
+        end do
+        call writer%write(path, mesh, phi, field)
+    end subroutine
+
 ! ------------------------------------------------------------------------------
     subroutine verify_file(path, coords, cells, phi, expected_type, field)
         !! Checks the XML records and parses each emitted data array.

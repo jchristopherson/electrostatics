@@ -12,9 +12,13 @@ within each element. Prescribed nodal potentials and constant-per-edge surface
 charge or normal displacement flux are supported; unspecified boundary fluxes
 are zero. Every connected mesh component must contain a prescribed node.
 
-Meshes are provided as arrays. Each call accepts a single element type:
-3- or 6-node triangles, or 4- or 9-node quadrilaterals, with counterclockwise
-Gmsh node ordering. The geometry is isoparametric, and a four-point
+`finite_element_mesh` owns coordinates and a heterogeneous collection of
+`finite_element` objects. Built-in `triangle3`, `triangle6`, `quadrilateral4`
+and `quadrilateral9` elements can be mixed in one conforming mesh, with
+counterclockwise Gmsh node ordering. The mesh checks matching shared edge
+interpolation nodes, but callers must also ensure that there are no hanging
+nodes, overlapping cells or other geometric topology defects. The built-in
+geometry is isoparametric, and a four-point
 Gauss rule in each reference direction is used (with a Duffy transform for
 triangles). Jacobians are checked at the integration points; users must also
 ensure curved elements are valid everywhere. Elements are integrated in
@@ -33,52 +37,73 @@ For example:
 ```fortran
 program example
     use iso_fortran_env, only : real64
-    use electrostatics, only : solve_static, set_potential, &
-        add_surface_charge, recover_electric_field, write_vtu
+    use electrostatics, only : finite_element_mesh, quadrilateral4, &
+        boundary_condition_set, potential_condition, &
+        surface_charge_condition, solve_static, recover_electric_field, &
+        vtu_writer, csv_writer
     implicit none
-    real(real64) :: xy(2,4), phi(4), field(2,4), prescribed(4), boundary_load(4)
-    real(real64) :: permittivity(1), charge(1), surface_charge(1)
-    integer :: elements(4,1), edges(2,1)
-    logical :: fixed(4)
+    type(finite_element_mesh) :: mesh
+    type(quadrilateral4) :: element
+    type(boundary_condition_set) :: conditions
+    type(potential_condition) :: potential_bc
+    type(surface_charge_condition) :: charge_bc
+    type(vtu_writer) :: vtu
+    type(csv_writer) :: csv
+    real(real64) :: xy(2,4), phi(4), field(2,4)
+    real(real64), parameter :: eps = 8.8541878128d-12
 
     xy = reshape([0.0d0, 0.0d0, &
                   1.0d0, 0.0d0, &
                   1.0d0, 1.0d0, &
                   0.0d0, 1.0d0], [2,4])
-    elements(:,1) = [1, 2, 3, 4]
-    edges(:,1) = [2, 3]
-    permittivity = 8.8541878128d-12
-    charge = 0.0d0
-    fixed = .false.
-    prescribed = 0.0d0
-    boundary_load = 0.0d0
-    call set_potential([1,4], 0.0d0, fixed, prescribed)
-    surface_charge = permittivity
-    call add_surface_charge(xy, edges, surface_charge, boundary_load)
-    call solve_static(xy, elements, permittivity, charge, fixed, &
-        prescribed, phi, boundary_load=boundary_load)
-    call recover_electric_field(xy, elements, phi, field)
-    call write_vtu("potential.vtu", xy, elements, phi, field)
+    call mesh%initialize(xy, 1)
+    call element%initialize([1,2,3,4])
+    call mesh%assign_element(1, element)
+    call mesh%define_node_set("left", [1,4])
+    call mesh%define_boundary("right", reshape([2,3], [2,1]))
+    call potential_bc%on_boundary("left", 0.0d0)
+    call conditions%add(potential_bc)
+    call charge_bc%on_boundary("right", eps)
+    call conditions%add(charge_bc)
+    call solve_static(mesh, [eps], [0.0d0], conditions, phi)
+    call recover_electric_field(mesh, phi, field)
+    call vtu%write("potential.vtu", mesh, phi, field)
+    call csv%write("potential.csv", mesh, phi, field)
 end program
 ```
 
-The example's solution is `phi = x` volts. `set_potential` can be called for
-multiple node sets; assignments to the same node must agree. Boundary loads
-accumulate across calls. `add_surface_charge` accepts one density in C/m² per
-edge, with positive density contributing positively to the load. Alternatively,
-`add_normal_displacement` accepts outward `D dot n` in C/m²; because
-`D = -epsilon * grad(phi)`, positive outward displacement contributes
-negatively to the load. The caller must supply actual exterior edges without
-unintended duplicates, matching the interpolation order of the adjacent
-elements. Each call accepts two-node edges or three-node quadratic edges in
-Gmsh order (endpoints, then midpoint). Curved edges use four-point Gauss
-quadrature and must be regular everywhere; only quadrature points are checked.
-Boundary loads at fixed nodes affect reactions, which the current solver does
-not return.
+The example's solution is `phi = x` volts. Element slots and node indices are
+one-based; material and charge arrays follow element-slot order. Use
+`mesh%boundary_nodes(name)` and `mesh%boundary_edges(name)` to obtain copies
+of a named selection. A node set need not be an exterior boundary; an edge
+selection must contain distinct exterior 2- or 3-node edges in Gmsh order
+(endpoints, then midpoint). A named edge selection has one interpolation order;
+use multiple selections and conditions when necessary.
+If coordinates or element slots are changed after selections are defined,
+update the selections to match the revised mesh.
 
-`element_matrices` is also available for applications that need individual
-element stiffness and charge vectors. Public routines terminate with
-`error stop` on invalid inputs or detected solver failures.
+Boundary conditions are separate from the mesh. `potential_condition` selects
+nodes with `on_boundary` or `on_nodes`; `surface_charge_condition` and
+`normal_displacement_condition` select edges with `on_boundary` or `on_edges`.
+Each condition supplies one constant value. A condition set owns copies added
+with `add`; changing the original condition does not change the set. Use
+`clear` and add updated conditions for another solve. Prescribed potentials
+at a shared node must agree; flux loads accumulate. Positive surface charge
+contributes positively to the load. Positive outward `D dot n` contributes
+negatively, since `D = -epsilon * grad(phi)`. Curved edges use four-point
+Gauss quadrature and must be regular everywhere; only quadrature points are
+checked. Boundary loads at fixed nodes affect reactions, which the solver
+does not return.
+
+Custom elements may extend `finite_element` and implement its deferred
+topology, local operator, field and VTK-type methods. Custom conditions may
+extend `boundary_condition` and implement `apply`; custom output formats may
+extend `solution_writer`. Element operators can also be evaluated directly
+through `element%matrices`. A custom element's connectivity must use the node
+order expected by its VTK cell type. Element `matrices` and `field` implementations
+must be safe to call concurrently for different elements, because the solver
+and field recovery use OpenMP. Public routines terminate with `error stop` on
+invalid inputs or detected failures.
 
 ## ParaView output
 
@@ -89,21 +114,25 @@ for visualization: averaging smooths discontinuities at material interfaces
 and conductor corners. Do not use it as a one-sided flux or stress estimate.
 Every mesh node must belong to an element.
 
-`write_vtu` writes an ASCII VTK XML unstructured grid with a nodal scalar
+`vtu_writer%write` writes an ASCII VTK XML unstructured grid with a nodal scalar
 named `potential` in volts. Its optional `electric_field` argument writes
 point vectors named `electric_field` in V/m. Pass a `(2, node count)` array
 to write zero z components, or a `(3, node count)` array for three-component
-vectors. Existing calls without the argument write potential only.
+vectors. Calls without the argument write potential only.
 Open the resulting `.vtu` file directly in ParaView. The writer preserves the
-supported linear and quadratic triangle
-and quadrilateral cell types and Gmsh node ordering. It accepts a single cell
-type per file, matching the current solver, and converts connectivity to
+supported linear and quadratic triangle and quadrilateral cell types and
+Gmsh node ordering, including mixed-cell meshes, and converts connectivity to
 zero-based VTK indices. Coordinates may have two components (zero z is
 written) or three components for an embedded surface mesh.
 
 The output path is replaced if it already exists. Invalid inputs and file
 errors cause `error stop`; a failed write may leave an incomplete file. The
 writer does not output time-series metadata.
+
+`csv_writer%write` writes one row per node with one-based node number,
+coordinates in metres, potential in volts, and optional field components in
+V/m. Column names carry units. CSV contains nodal data only, not connectivity.
+Like VTU output, it replaces an existing destination and reports I/O errors.
 
 For equipotential lines, apply ParaView's **Contour** filter to the dataset,
 select the point-data array `potential`, and enter the desired contour values
@@ -133,7 +162,8 @@ The example obtains electrode charge from the finite-element reactions and
 capacitance from `Q/V`. It integrates the one-sided Maxwell stress on both
 faces of the upper plate to report the attractive force. It also prints ideal
 parallel-plate estimates for comparison and writes `mems_parallel_plate.vtu`
-in the current directory, replacing any existing file with that name. In
+and `mems_parallel_plate.csv` in the current directory, replacing existing
+files with those names. In
 ParaView the excluded conductor interiors appear as holes in the air mesh.
 The file includes both potential and recovered electric-field vectors. For
 equipotentials, try contour values of 50, 100, 150, 200, and 250 V; the
@@ -162,9 +192,9 @@ the VTU file should be written, then open that file in ParaView.
 
 ## Planned work and limitations
 
-Gmsh file import, mixed-element meshes, Robin
-boundaries, nonlinear materials, 3D, and transient analysis are not yet
-implemented. The intended transient model is conductive electroquasistatic
+Gmsh file import, Robin boundaries, nonlinear materials, 3D solving, and
+transient analysis are not yet implemented. The intended transient model is
+conductive electroquasistatic
 charge relaxation. The existing diffeq, nonlin and autodiff dependencies are
 not yet used by the static solver.
 
