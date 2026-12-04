@@ -1,0 +1,30 @@
+name = "electrostatics"
+version = "1.0.0"
+license = "MIT"
+author = "Jason Christopherson"
+maintainer = "Jason Christopherson"
+copyright = "Copyright 2026, Jason Christopherson"
+description = "A library for the solution of problems in electrostatics."
+homepage = "https://github.com/jchristopherson/electrostatics"
+
+[library]
+source-dir = "src"
+
+[dependencies]
+openmp = "*"
+linalg = { git = "https://github.com/jchristopherson/linalg" }
+nonlin = { git = "https://github.com/jchristopherson/nonlin" }
+diffeq = { git = "https://github.com/jchristopherson/diffeq" }
+autodiff = { git = "https://github.com/jchristopherson/autodiff" }
+
+[install]
+library = true
+
+[build]
+link = ["blas", "lapack"]
+auto-executables = false
+auto-examples = false
+auto-tests = false
+
+[[test]]
+source-dir = "test"
