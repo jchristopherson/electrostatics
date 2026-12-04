@@ -3,6 +3,7 @@ set(dir ${CMAKE_CURRENT_SOURCE_DIR})
 set(ELECTROSTATICS_SOURCES
     ${dir}/boundary/electrostatics_boundary.f90
     ${dir}/elements/electrostatics_elements.f90
+    ${dir}/fields/electrostatics_fields.f90
     ${dir}/io/electrostatics_vtu.f90
     ${dir}/solver/electrostatics_static.f90
     ${dir}/electrostatics.f90

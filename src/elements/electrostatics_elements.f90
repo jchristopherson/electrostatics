@@ -7,6 +7,7 @@ module electrostatics_elements
     implicit none
     private
     public :: element_matrices
+    public :: element_electric_field
 
 contains
 ! ------------------------------------------------------------------------------
@@ -69,7 +70,10 @@ contains
                 call shape_functions(m, r, s, n, dn)
                 ! J maps reference coordinate increments to physical space;
                 ! physical shape gradients are J**(-T) times reference ones.
-                jac = matmul(xy, transpose(dn(:,1:m)))
+                ! Shape derivatives sum to zero; subtracting the first node
+                ! avoids cancellation under large coordinate or potential offsets.
+                jac = matmul(xy(:,2:m)-spread(xy(:,1),2,m-1), &
+                    transpose(dn(:,2:m)))
                 det = jac(1,1) * jac(2,2) - jac(1,2) * jac(2,1)
                 scale = maxval(abs(jac))
                 if (.not.ieee_is_finite(det)) error stop "invalid Jacobian"
@@ -93,6 +97,72 @@ contains
                 end do
             end do
         end do
+    end subroutine
+
+! ------------------------------------------------------------------------------
+    subroutine element_electric_field(xy, potential, field, area)
+        !! Evaluates E = -grad(potential) at the element's interpolation
+        !! nodes and integrates its area. Supports the same elements as
+        !! element_matrices. Invalid inputs or a nonpositive Jacobian at an
+        !! integration point or interpolation node cause ERROR STOP.
+        real(real64), intent(in), dimension(:,:) :: xy
+            !! Finite coordinates in metres, shape (2, number of nodes).
+        real(real64), intent(in), dimension(:) :: potential
+            !! Finite nodal potential in volts.
+        real(real64), intent(out), dimension(:,:) :: field
+            !! Nodal element electric fields in V/m, shape (2, node count).
+        real(real64), intent(out) :: area
+            !! Element area in m**2 from the element quadrature.
+        real(real64), parameter :: tr(6) = [0.0d0,1.0d0,0.0d0, &
+            0.5d0,0.5d0,0.0d0]
+        real(real64), parameter :: ts(6) = [0.0d0,0.0d0,1.0d0, &
+            0.0d0,0.5d0,0.5d0]
+        real(real64), parameter :: qr(9) = [-1.0d0,1.0d0,1.0d0,-1.0d0, &
+            0.0d0,1.0d0,0.0d0,-1.0d0,0.0d0]
+        real(real64), parameter :: qs(9) = [-1.0d0,-1.0d0,1.0d0,1.0d0, &
+            -1.0d0,0.0d0,1.0d0,0.0d0,0.0d0]
+        real(real64) :: stiffness(9,9), load(9), n(9), dn(2,9)
+        real(real64) :: jac(2,2), derivative(2), det, scale, r, s
+        integer :: m, a
+
+        m = size(xy, 2)
+        if (size(xy, 1) /= 2) error stop "coordinates must be 2D"
+        if (m /= 3 .and. m /= 4 .and. m /= 6 .and. m /= 9) &
+            error stop "unsupported element"
+        if (size(potential) /= m .or. size(field, 1) /= 2 .or. &
+            size(field, 2) /= m) error stop "invalid element field dimensions"
+        if (.not.all(ieee_is_finite(potential))) &
+            error stop "invalid element potential"
+
+        ! Reuse the element quadrature for area and geometry validation.
+        call element_matrices(xy, 1.0d0, 1.0d0, &
+            stiffness(1:m,1:m), load(1:m))
+        area = sum(load(1:m))
+        if (.not.ieee_is_finite(area)) error stop "invalid element area"
+        if (area <= 0.0d0) error stop "invalid element area"
+        do a = 1, m
+            if (m == 3 .or. m == 6) then
+                r = tr(a)
+                s = ts(a)
+            else
+                r = qr(a)
+                s = qs(a)
+            end if
+            call shape_functions(m, r, s, n, dn)
+            jac = matmul(xy, transpose(dn(:,1:m)))
+            det = jac(1,1)*jac(2,2)-jac(1,2)*jac(2,1)
+            scale = maxval(abs(jac))
+            if (.not.ieee_is_finite(det)) error stop "invalid Jacobian"
+            if (det <= 100.0d0*epsilon(det)*scale**2) &
+                error stop "inverted or singular element"
+            derivative = matmul(dn(:,2:m), potential(2:m)-potential(1))
+            field(1,a) = -(jac(2,2)*derivative(1)- &
+                jac(2,1)*derivative(2))/det
+            field(2,a) = -(-jac(1,2)*derivative(1)+ &
+                jac(1,1)*derivative(2))/det
+        end do
+        if (.not.all(ieee_is_finite(field))) &
+            error stop "invalid element electric field"
     end subroutine
 
 ! ------------------------------------------------------------------------------

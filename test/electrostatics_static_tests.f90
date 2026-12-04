@@ -3,19 +3,23 @@
 program electrostatics_static_tests
     use iso_fortran_env, only : real64
     use electrostatics, only : element_matrices, solve_static, set_potential, &
-        add_surface_charge, add_normal_displacement
+        add_surface_charge, add_normal_displacement, element_electric_field, &
+        recover_electric_field
     implicit none
     real(real64) :: xy(2,9), phi(9), expected(9), eps(4), rho(4)
     real(real64) :: k(9,9), f(9), tri(2,3), kt(3,3), ft(3)
     real(real64) :: layer_xy(2,6), layer_phi(6), layer_bc(6), skew(2,9)
     real(real64) :: many_eps(257), many_rho(257)
     real(real64) :: boundary(9), reversed(9), arc_length
+    real(real64) :: field(2,9), local_field(2,9), area, local_phi(9)
+    real(real64) :: two_xy(2,4), two_phi(4), two_field(2,4)
     logical :: fixed(9)
     logical :: layer_fixed(6)
     integer :: tri3(3,4), tri6(6,2), quad4(4,4), quad9(9,1)
     integer :: layers(4,2)
     integer :: many_elements(9,257)
     integer :: edges2(2,2), edges3(3,1)
+    integer :: two_triangles(3,2)
     integer :: i, events
     character(len=32) :: mode
     real(real64), parameter :: tolerance = 1.0d-9
@@ -74,6 +78,43 @@ program electrostatics_static_tests
     call check(abs(sum(f(1:6))-1.0d0) < tolerance, "tri6 total charge")
     call check(maxval(abs(sum(k(1:6,1:6),dim=2))) < tolerance, &
         "tri6 constant mode")
+
+    ! A quadratic potential has an exactly representable linear field.
+    local_phi = xy(1,:)**2 + xy(2,:)**2
+    call element_electric_field(xy(:,quad9(:,1)), local_phi, local_field, area)
+    call check(abs(area-1.0d0) < tolerance, "quadratic element area")
+    call check(maxval(abs(local_field + 2.0d0*xy)) < tolerance, &
+        "quad9 quadratic electric field")
+    call element_electric_field(xy(:,tri6(:,1)), local_phi(tri6(:,1)), &
+        local_field(:,1:6), area)
+    call check(abs(area-0.5d0) < tolerance, "triangle element area")
+    call check(maxval(abs(local_field(:,1:6) + 2.0d0*xy(:,tri6(:,1)))) &
+        < tolerance, "tri6 quadratic electric field")
+    local_phi = 2.0d0*xy(1,:) + 3.0d0*xy(2,:) + 20.0d0
+    call recover_electric_field(xy, quad4, local_phi, field)
+    call check(maxval(abs(field(1,:)+2.0d0)) < tolerance .and. &
+        maxval(abs(field(2,:)+3.0d0)) < tolerance, "quad4 electric field")
+    call recover_electric_field(xy, tri6, local_phi, field)
+    call check(maxval(abs(field(1,:)+2.0d0)) < tolerance .and. &
+        maxval(abs(field(2,:)+3.0d0)) < tolerance, "tri6 electric field")
+    call recover_electric_field(xy, quad9, local_phi, field)
+    call check(maxval(abs(field(1,:)+2.0d0)) < tolerance .and. &
+        maxval(abs(field(2,:)+3.0d0)) < tolerance, "quad9 electric field")
+
+    ! Adjacent linear triangles have unequal areas and different gradients.
+    two_xy = reshape([0.0d0,0.0d0, 1.0d0,0.0d0, &
+        1.0d0,1.0d0, 0.0d0,2.0d0], [2,4])
+    two_triangles = reshape([1,2,3, 1,3,4], [3,2])
+    two_phi = [0.0d0,0.0d0,1.0d0,0.0d0]
+    call recover_electric_field(two_xy, two_triangles, two_phi, two_field)
+    call check(maxval(abs(two_field(:,1)-[-2.0d0/3.0d0,-1.0d0/3.0d0])) &
+        < tolerance, "area-weighted field")
+    call check(maxval(abs(two_field(:,2)-[0.0d0,-1.0d0])) < tolerance, &
+        "unshared triangle field")
+    if (mode == "isolated-field-node") then
+        call recover_electric_field(xy, tri3, local_phi, field)
+        stop 0
+    end if
 
     ! Linear solutions must be reproduced, including on an affine skew mesh.
     eps = 8.8541878128d-12

@@ -26,6 +26,11 @@ auto-executables = false
 auto-examples = false
 auto-tests = false
 
+[[example]]
+name = "mems_parallel_plate"
+source-dir = "examples"
+main = "mems_parallel_plate.f90"
+
 [[test]]
 name = "electrostatics_static_tests"
 source-dir = "test"
