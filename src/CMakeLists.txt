@@ -1,6 +1,8 @@
 # Locate the source files
 set(dir ${CMAKE_CURRENT_SOURCE_DIR})
 set(ELECTROSTATICS_SOURCES
+    ${dir}/elements/electrostatics_elements.f90
+    ${dir}/solver/electrostatics_static.f90
     ${dir}/electrostatics.f90
 )
 

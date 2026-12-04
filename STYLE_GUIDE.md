@@ -44,6 +44,8 @@ the guide states the preferred form for new code.
 - Use `use <module>, only : <names>` rather than importing whole modules.
 - Take kinds from `iso_fortran_env`, such as `real64` and `int64`. Do not use
   legacy forms such as `real(8)` or `real*8`.
+- Write `real64` literals using `d` exponents, for example `1.0d0` and
+  `1.0d-9`, rather than the `_real64` suffix.
 - Do not use legacy constructs such as `goto`, `common`, `equivalence`, or the
   old operators `.eq.`, `.ne.`, `.lt.`, and so on. Use `==`, `/=`, `<`, and
   related symbols.
