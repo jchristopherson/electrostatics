@@ -27,7 +27,7 @@ module electrostatics_static
 contains
 ! ------------------------------------------------------------------------------
     subroutine solve_static(xy, elements, permittivity, charge, fixed, &
-        prescribed, potential, progress)
+        prescribed, potential, progress, boundary_load)
         !! Solves the 2D static Poisson problem per unit out-of-plane depth.
         !! All elements must have the same supported node count and positive
         !! Jacobians. Unspecified boundary flux is zero. Every connected
@@ -49,6 +49,9 @@ contains
             !! Computed nodal potential in volts.
         procedure(progress_callback), optional :: progress
             !! Receives stage progress events on the calling thread.
+        real(real64), intent(in), optional, dimension(:) :: boundary_load
+            !! Nodal boundary loads in C/m, added to the free-node RHS.
+            !! Contributions at prescribed nodes affect reactions only.
         type(csr_matrix) :: matrix
         real(real64), allocatable :: ke(:,:,:), fe(:,:), rhs(:), values(:)
         real(real64), allocatable :: solution(:), residual(:)
@@ -75,7 +78,15 @@ contains
         if (.not.any(fixed)) error stop "potential must be anchored"
         if (.not.all(ieee_is_finite(prescribed) .or. .not.fixed)) &
             error stop "invalid prescribed potential"
+        if (present(boundary_load)) then
+            if (size(boundary_load) /= n) &
+                error stop "invalid boundary load dimensions"
+            if (.not.all(ieee_is_finite(boundary_load))) &
+                error stop "invalid boundary load"
+        end if
 
+        ! Union nodes sharing an element, then require a prescribed potential
+        ! in each component to remove its constant-potential null mode.
         allocate(parent(n), anchored(n))
         do row = 1, n
             parent(row) = row
@@ -113,6 +124,8 @@ contains
             if (.not.anchored(root)) error stop "unanchored mesh component"
         end do
 
+        ! Elements write to disjoint slices. Batching keeps callbacks on the
+        ! caller's thread and gives progress during parallel integration.
         allocate(ke(m,m,ne), fe(m,ne), rhs(n))
         if (present(progress)) call progress("elements", 0, ne)
         do first = 1, ne, 256
@@ -129,6 +142,8 @@ contains
         end do
 
         if (present(progress)) call progress("assembly", 0, ne)
+        ! Eliminate prescribed degrees of freedom rather than placing unit
+        ! diagonal entries beside permittivity-scaled free-node equations.
         allocate(free_index(n), free_node(n))
         free_index = 0
         nf = 0
@@ -145,6 +160,8 @@ contains
             if (present(progress)) call progress("solve", 1, 1)
             return
         end if
+        ! Reserve an upper bound per row, including a diagonal slot. Shared
+        ! element contributions are merged before compacting into CSR.
         allocate(counts(nf), offsets(nf+1), used(nf))
         counts = 1
         do e = 1, ne
@@ -163,6 +180,11 @@ contains
         values = 0.0d0
         used = 1
         rhs = 0.0d0
+        if (present(boundary_load)) then
+            do row = 1, nf
+                rhs(row) = boundary_load(free_node(row))
+            end do
+        end if
         do row = 1, nf
             cols(offsets(row)) = row
         end do
@@ -174,6 +196,7 @@ contains
                 do b = 1, m
                     col = elements(b,e)
                     if (fixed(col)) then
+                        ! Move K_free,fixed * phi_fixed to the load vector.
                         rhs(row) = rhs(row) - ke(a,b,e)*prescribed(col)
                         cycle
                     end if
@@ -195,6 +218,7 @@ contains
                     call progress("assembly", e, ne)
             end if
         end do
+        ! Sort the occupied columns in each row for the linalg CSR solver.
         nnz = sum(used)
         matrix = create_empty_csr_matrix(nf, nf, nnz)
         k = 1
@@ -219,6 +243,7 @@ contains
         matrix%row_indices(nf+1) = k
         if (present(progress)) call progress("assembly", ne, ne)
         if (present(progress)) call progress("solve", 0, 1)
+        ! An anchored system with zero load has the exact zero solution.
         if (all(rhs(1:nf) == 0.0d0)) then
             allocate(solution(nf), source=0.0d0)
         else
@@ -226,6 +251,8 @@ contains
         end if
         if (.not.all(ieee_is_finite(solution))) &
             error stop "static linear solve failed"
+        ! Check the residual of the original reduced system, independently
+        ! of the sparse solver's internal convergence reporting.
         allocate(residual(nf), source=rhs(1:nf))
         do row = 1, nf
             do k = matrix%row_indices(row), matrix%row_indices(row+1)-1

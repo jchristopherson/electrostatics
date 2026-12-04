@@ -2,21 +2,25 @@
 ! SPDX-License-Identifier: MIT
 program electrostatics_static_tests
     use iso_fortran_env, only : real64
-    use electrostatics, only : element_matrices, solve_static
+    use electrostatics, only : element_matrices, solve_static, set_potential, &
+        add_surface_charge, add_normal_displacement
     implicit none
     real(real64) :: xy(2,9), phi(9), expected(9), eps(4), rho(4)
     real(real64) :: k(9,9), f(9), tri(2,3), kt(3,3), ft(3)
     real(real64) :: layer_xy(2,6), layer_phi(6), layer_bc(6), skew(2,9)
     real(real64) :: many_eps(257), many_rho(257)
+    real(real64) :: boundary(9), reversed(9), arc_length
     logical :: fixed(9)
     logical :: layer_fixed(6)
     integer :: tri3(3,4), tri6(6,2), quad4(4,4), quad9(9,1)
     integer :: layers(4,2)
     integer :: many_elements(9,257)
+    integer :: edges2(2,2), edges3(3,1)
     integer :: i, events
     character(len=32) :: mode
     real(real64), parameter :: tolerance = 1.0d-9
 
+    ! Error modes run separately so CTest can verify the diagnostic and exit.
     call get_command_argument(1, mode)
     tri(:,1) = [0.0d0, 0.0d0]
     tri(:,2) = [1.0d0, 0.0d0]
@@ -31,6 +35,7 @@ program electrostatics_static_tests
         stop 0
     end if
 
+    ! Compare the linear triangle against its closed-form matrix and load.
     call element_matrices(tri, 2.0d0, 6.0d0, kt, ft)
     call check(maxval(abs(kt - reshape([ &
         2.0d0, -1.0d0, -1.0d0, &
@@ -39,6 +44,7 @@ program electrostatics_static_tests
        "triangle stiffness")
     call check(maxval(abs(ft - 1.0d0)) < tolerance, "triangle load")
 
+    ! A shared unit-square node set supports all four element patch tests.
     xy(:,1) = [0.0d0, 0.0d0]
     xy(:,2) = [1.0d0, 0.0d0]
     xy(:,3) = [1.0d0, 1.0d0]
@@ -57,6 +63,7 @@ program electrostatics_static_tests
         9,6,3,7, 8,9,7,4], [4,4])
     quad9(:,1) = [1,2,3,4,5,6,7,8,9]
 
+    ! Constant potentials have zero stiffness; integrated load is rho * area.
     call element_matrices(xy(:,quad9(:,1)), 1.0d0, &
         2.0d0, k, f)
     call check(abs(sum(f)-2.0d0) < tolerance, "quad9 total charge")
@@ -68,6 +75,7 @@ program electrostatics_static_tests
     call check(maxval(abs(sum(k(1:6,1:6),dim=2))) < tolerance, &
         "tri6 constant mode")
 
+    ! Linear solutions must be reproduced, including on an affine skew mesh.
     eps = 8.8541878128d-12
     rho = 0.0d0
     fixed = .true.
@@ -95,6 +103,7 @@ program electrostatics_static_tests
     call solve_static(skew, tri3, eps, rho, fixed, expected, phi)
     call check(abs(phi(9)-expected(9)) < tolerance, "skewed triangle patch")
 
+    ! phi = x**2 + y**2 gives rho = -4 * epsilon.
     do i = 1, 9
         expected(i) = xy(1,i)**2 + xy(2,i)**2
     end do
@@ -105,6 +114,8 @@ program electrostatics_static_tests
     call solve_static(xy, quad9, eps(1:1), rho(1:1), &
         fixed, expected, phi)
     call check(maxval(abs(phi-expected)) < tolerance, "quad9 quadratic patch")
+    ! Repeating an element crosses the progress batch boundary without
+    ! changing the solution of this uniformly scaled system.
     many_eps = eps(1)
     many_rho = rho(1)
     do i = 1, 257
@@ -116,6 +127,8 @@ program electrostatics_static_tests
     call check(maxval(abs(phi-expected)) < tolerance, "parallel assembly")
     call check(events == 8, "intermediate progress events")
 
+    ! Continuity of normal displacement gives phi = 2/3 at the interface
+    ! between equal-width layers with permittivities in the ratio 1:2.
     layer_xy = reshape([0.0d0,0.0d0, &
         0.5d0,0.0d0, 1.0d0,0.0d0, &
         0.0d0,1.0d0, 0.5d0,1.0d0, &
@@ -138,6 +151,76 @@ program electrostatics_static_tests
     call solve_static(xy, quad9, eps(1:1), rho(1:1), &
         fixed, expected, phi)
     call check(all(phi == expected), "fully prescribed solution")
+
+    ! A unit square with phi=0 on the left and inward D=epsilon on the
+    ! right has the exact solution phi=x; top and bottom have zero flux.
+    fixed = .false.
+    expected = 0.0d0
+    call set_potential([1,4,8], 0.0d0, fixed, expected)
+    call set_potential([1], 0.0d0, fixed, expected)
+    edges2 = reshape([2,6, 6,3], [2,2])
+    edges3(:,1) = [2,3,6]
+    boundary = 0.0d0
+    if (mode == "conflicting-potential") then
+        call set_potential([1], 1.0d0, fixed, expected)
+        stop 0
+    end if
+    if (mode == "bad-boundary-node") then
+        edges3(1,1) = 10
+        call add_surface_charge(xy, edges3, eps(1:1), boundary)
+        stop 0
+    end if
+    if (mode == "singular-boundary") then
+        xy(:,6) = xy(:,2)
+        call add_surface_charge(xy, edges2(:,1:1), eps(1:1), boundary)
+        stop 0
+    end if
+    if (mode == "bad-boundary-load") then
+        call solve_static(xy, quad9, eps(1:1), [0.0d0], fixed, expected, &
+            phi, boundary_load=boundary(1:1))
+        stop 0
+    end if
+    call add_surface_charge(xy, edges2, eps(1:2), boundary)
+    call check(maxval(abs(boundary([2,3,6])/eps(1) - &
+        [0.25d0,0.25d0,0.5d0])) < tolerance, "linear edge load")
+    call add_surface_charge(xy, edges2, eps(1:2), boundary)
+    call check(abs(sum(boundary)/eps(1)-2.0d0) < tolerance, &
+        "additive boundary loads")
+    boundary = boundary / 2.0d0
+    boundary(1) = eps(1)
+    call solve_static(xy, quad4, eps, [0.0d0,0.0d0,0.0d0,0.0d0], &
+        fixed, expected, phi, boundary_load=boundary)
+    call check(maxval(abs(phi-xy(1,:))) < tolerance, "linear flux patch")
+
+    boundary = 0.0d0
+    call add_surface_charge(xy, edges3, eps(1:1), boundary)
+    call check(maxval(abs(boundary([2,3,6])/eps(1) - &
+        [1.0d0/6.0d0,1.0d0/6.0d0,2.0d0/3.0d0])) < tolerance, &
+        "quadratic edge load")
+    call solve_static(xy, quad9, eps(1:1), [0.0d0], fixed, expected, &
+        phi, boundary_load=boundary)
+    call check(maxval(abs(phi-xy(1,:))) < tolerance, "quadratic flux patch")
+    call solve_static(xy, tri6, eps(1:2), [0.0d0,0.0d0], fixed, expected, &
+        phi, boundary_load=boundary)
+    call check(maxval(abs(phi-xy(1,:))) < tolerance, "triangle flux patch")
+    boundary = 0.0d0
+    call add_normal_displacement(xy, edges3, eps(1:1), boundary)
+    call solve_static(xy, quad9, eps(1:1), [0.0d0], fixed, expected, &
+        phi, boundary_load=boundary)
+    call check(maxval(abs(phi+xy(1,:))) < tolerance, "outward flux sign")
+
+    ! Compare a curved quadratic edge with its analytical arc length.
+    skew = xy
+    skew(1,6) = 1.1d0
+    boundary = 0.0d0
+    reversed = 0.0d0
+    call add_surface_charge(skew, edges3, [1.0d0], boundary)
+    call add_surface_charge(skew, reshape([3,2,6], [3,1]), &
+        [1.0d0], reversed)
+    arc_length = 0.5d0*(sqrt(1.0d0+0.4d0**2) + asinh(0.4d0)/0.4d0)
+    call check(abs(sum(boundary)-arc_length) < 2.0d-7, "curved edge length")
+    call check(maxval(abs(boundary-reversed)) < tolerance, &
+        "edge orientation independence")
 contains
 ! ------------------------------------------------------------------------------
     subroutine check(condition, message)

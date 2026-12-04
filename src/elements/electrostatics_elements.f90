@@ -26,6 +26,7 @@ contains
             !! Element matrix, shape (number of nodes, number of nodes).
         real(real64), intent(out), dimension(:) :: load
             !! Element charge vector, length number of nodes.
+        ! Four-point Gauss-Legendre rule on [-1,1].
         real(real64), parameter :: p(4) = [ &
             -0.8611363115940526d0, -0.3399810435848563d0, &
              0.3399810435848563d0,  0.8611363115940526d0 ]
@@ -54,6 +55,8 @@ contains
         do i = 1, 4
             do j = 1, 4
                 if (m == 3 .or. m == 6) then
+                    ! Map the square to the reference triangle with the
+                    ! Duffy transform; (1-r)/4 is its Jacobian determinant.
                     r = (p(i) + 1.0d0) / 2.0d0
                     s = (1.0d0 - r) * &
                         (p(j) + 1.0d0) / 2.0d0
@@ -64,10 +67,13 @@ contains
                     weight = w(i) * w(j)
                 end if
                 call shape_functions(m, r, s, n, dn)
+                ! J maps reference coordinate increments to physical space;
+                ! physical shape gradients are J**(-T) times reference ones.
                 jac = matmul(xy, transpose(dn(:,1:m)))
                 det = jac(1,1) * jac(2,2) - jac(1,2) * jac(2,1)
                 scale = maxval(abs(jac))
                 if (.not.ieee_is_finite(det)) error stop "invalid Jacobian"
+                ! Scale the singularity threshold with the element size.
                 if (det <= 100.0d0 * epsilon(det) * scale**2) &
                     error stop "inverted or singular element"
                 do a = 1, m
@@ -77,6 +83,7 @@ contains
                         jac(1,1) * dn(2,a)) / det
                 end do
                 weight = weight * det
+                ! Integrate the weak-form stiffness and charge terms.
                 do a = 1, m
                     load(a) = load(a) + weight * charge * n(a)
                     do b = 1, m
@@ -103,6 +110,8 @@ contains
             !! Reference derivatives; unused entries are zero.
         real(real64) :: l(3), dl(2,3), lr(3), ls(3), dr(3), ds(3)
         integer :: a, k, q
+        ! Tensor-product basis indices follow Gmsh's corner, edge, center
+        ! ordering; triangle edges are (1,2), (2,3), and (3,1).
         integer, parameter :: ir(9) = [1, 2, 2, 1, 3, 2, 3, 1, 3]
         integer, parameter :: is(9) = [1, 1, 2, 2, 1, 3, 2, 3, 3]
         integer, parameter :: edge1(3) = [1, 2, 3]
@@ -111,6 +120,8 @@ contains
         n = 0.0d0
         dn = 0.0d0
         if (m == 3 .or. m == 6) then
+            ! Barycentric coordinates give linear vertex functions and
+            ! quadratic vertex/edge functions on the reference triangle.
             l = [1.0d0-r-s, r, s]
             dl(:,1) = [-1.0d0, -1.0d0]
             dl(:,2) = [1.0d0, 0.0d0]
@@ -130,6 +141,8 @@ contains
                 end do
             end if
         else
+            ! Quadrilateral bases are products of one-dimensional Lagrange
+            ! polynomials at the endpoints and, for nine nodes, the midpoint.
             if (m == 4) then
                 lr = [(1.0d0-r)/2.0d0, &
                     (1.0d0+r)/2.0d0, 0.0d0]

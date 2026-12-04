@@ -30,3 +30,8 @@ auto-tests = false
 name = "electrostatics_static_tests"
 source-dir = "test"
 main = "electrostatics_static_tests.f90"
+
+[[test]]
+name = "electrostatics_vtu_tests"
+source-dir = "test/vtu"
+main = "electrostatics_vtu_tests.f90"

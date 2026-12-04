@@ -2,11 +2,8 @@
 ! SPDX-License-Identifier: MIT
 module electrostatics
     !! Public umbrella for the electrostatics library.
-    use electrostatics_elements, only : element_matrices
-    use electrostatics_static, only : solve_static, progress_callback
-    implicit none
-    private
-    public :: element_matrices
-    public :: solve_static
-    public :: progress_callback
+    use electrostatics_boundary
+    use electrostatics_elements
+    use electrostatics_vtu
+    use electrostatics_static
 end module
