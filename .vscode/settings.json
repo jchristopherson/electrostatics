@@ -1,3 +1,7 @@
 {
-    "cmake.sourceDirectory": "C:/Users/jason.christopherson/git/electrostatics"
+    "cmake.configureSettings": {
+        "BUILD_SHARED_LIBS": "OFF",
+        "BUILD_TESTING": "ON",
+        "BUILD_ELECTROSTATICS_EXAMPLES": "ON"
+    }
 }
