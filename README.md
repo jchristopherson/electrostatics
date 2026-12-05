@@ -82,6 +82,30 @@ use multiple selections and conditions when necessary.
 If coordinates or element slots are changed after selections are defined,
 update the selections to match the revised mesh.
 
+## Gmsh input
+
+`gmsh_file` reads ASCII Gmsh MSH 2.x and 4.1 files and imports their supported
+triangle and quadrilateral elements into a `finite_element_mesh`. Named
+one-dimensional physical groups are imported as named boundary edge
+selections. Supported cells are linear and quadratic triangles and
+quadrilaterals; other surface element orders and binary MSH files are rejected.
+The node order from the file is retained, and Gmsh node tags are translated to
+the mesh's one-based node indices.
+
+```fortran
+use electrostatics, only : finite_element_mesh, gmsh_file
+type(gmsh_file) :: input
+type(finite_element_mesh) :: mesh
+
+call input%read("model.msh")
+call input%import_mesh(mesh)
+```
+
+Apply boundary conditions to imported physical groups with the existing
+`on_boundary` interfaces, for example `potential_bc%on_boundary("left", 0.0d0)`.
+All imported boundary groups must consist of exterior edges of a consistent
+interpolation order.
+
 Boundary conditions are separate from the mesh. `potential_condition` selects
 nodes with `on_boundary` or `on_nodes`; `surface_charge_condition` and
 `normal_displacement_condition` select edges with `on_boundary` or `on_edges`.
@@ -192,8 +216,8 @@ the VTU file should be written, then open that file in ParaView.
 
 ## Planned work and limitations
 
-Gmsh file import, Robin boundaries, nonlinear materials, 3D solving, and
-transient analysis are not yet implemented. The intended transient model is
+Robin boundaries, nonlinear materials, 3D solving, and transient analysis are
+not yet implemented. The intended transient model is
 conductive electroquasistatic
 charge relaxation. The existing diffeq, nonlin and autodiff dependencies are
 not yet used by the static solver.

@@ -42,6 +42,11 @@ source-dir = "test/vtu"
 main = "electrostatics_vtu_tests.f90"
 
 [[test]]
+name = "electrostatics_gmsh_tests"
+source-dir = "test/gmsh"
+main = "electrostatics_gmsh_tests.f90"
+
+[[test]]
 name = "electrostatics_object_tests"
 source-dir = "test/object"
 main = "electrostatics_object_tests.f90"

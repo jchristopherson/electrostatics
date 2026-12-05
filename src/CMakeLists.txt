@@ -9,6 +9,7 @@ set(ELECTROSTATICS_SOURCES
     ${dir}/io/electrostatics_output.f90
     ${dir}/io/electrostatics_csv.f90
     ${dir}/io/electrostatics_vtu.f90
+    ${dir}/io/electrostatics_gmsh.f90
     ${dir}/mesh/electrostatics_mesh.f90
     ${dir}/solver/electrostatics_static.f90
     ${dir}/electrostatics.f90

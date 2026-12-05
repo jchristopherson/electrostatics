@@ -9,5 +9,6 @@ module electrostatics
     use electrostatics_output
     use electrostatics_csv
     use electrostatics_vtu
+    use electrostatics_gmsh
     use electrostatics_static
 end module

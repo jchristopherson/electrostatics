@@ -18,6 +18,16 @@ if(WIN32 AND BUILD_SHARED_LIBS)
         COMMAND_EXPAND_LISTS)
 endif()
 add_test(NAME electrostatics_vtu COMMAND electrostatics_vtu_tests)
+add_executable(electrostatics_gmsh_tests gmsh/electrostatics_gmsh_tests.f90)
+target_link_libraries(electrostatics_gmsh_tests PRIVATE electrostatics)
+if(WIN32 AND BUILD_SHARED_LIBS)
+    add_custom_command(TARGET electrostatics_gmsh_tests POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            $<TARGET_RUNTIME_DLLS:electrostatics_gmsh_tests>
+            $<TARGET_FILE_DIR:electrostatics_gmsh_tests>
+        COMMAND_EXPAND_LISTS)
+endif()
+add_test(NAME electrostatics_gmsh COMMAND electrostatics_gmsh_tests)
 add_executable(electrostatics_object_tests object/electrostatics_object_tests.f90)
 target_link_libraries(electrostatics_object_tests PRIVATE electrostatics)
 if(WIN32 AND BUILD_SHARED_LIBS)
