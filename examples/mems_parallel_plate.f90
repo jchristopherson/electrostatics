@@ -176,8 +176,8 @@ program mems_parallel_plate
         ideal_force*1.0d6, " uN"
     allocate(field(2,size(phi)))
     call recover_electric_field(mesh, phi, field)
-    call vtu%write("mems_parallel_plate.vtu", mesh, phi, field)
-    call csv%write("mems_parallel_plate.csv", mesh, phi, field)
+    call vtu%write("examples/output/mems_parallel_plate.vtu", mesh, phi, field)
+    call csv%write("examples/output/mems_parallel_plate.csv", mesh, phi, field)
     print '(a)', "Wrote mems_parallel_plate.vtu and mems_parallel_plate.csv"
 contains
 ! ------------------------------------------------------------------------------
