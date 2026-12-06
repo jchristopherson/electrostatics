@@ -8,6 +8,16 @@ if(WIN32 AND BUILD_SHARED_LIBS)
         COMMAND_EXPAND_LISTS)
 endif()
 
+add_executable(comb_drive_example complete/comb_drive_example.f90)
+target_link_libraries(comb_drive_example PRIVATE electrostatics)
+if(WIN32 AND BUILD_SHARED_LIBS)
+    add_custom_command(TARGET comb_drive_example POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            $<TARGET_RUNTIME_DLLS:comb_drive_example>
+            $<TARGET_FILE_DIR:comb_drive_example>
+        COMMAND_EXPAND_LISTS)
+endif()
+
 if(BUILD_TESTING)
     add_executable(electrostatics_mems_geometry_tests
         ../test/mems_geometry/electrostatics_mems_geometry_tests.f90)
