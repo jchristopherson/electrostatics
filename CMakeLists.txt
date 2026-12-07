@@ -2,7 +2,7 @@
 cmake_minimum_required(VERSION 3.24)
 project(
     electrostatics
-    LANGUAGES Fortran C CXX
+    LANGUAGES Fortran
     VERSION 1.0.0
 )
 set(CMAKE_Fortran_STANDARD 2018)

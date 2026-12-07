@@ -330,9 +330,8 @@ and `mems_parallel_plate.csv` to `examples/output/`, relative to the working
 directory, replacing existing files with those names.
 
 ```sh
-cmake -S . -B build -DBUILD_ELECTROSTATICS_EXAMPLES=ON -DBUILD_TESTING=ON
+cmake -S . -B build -DBUILD_ELECTROSTATICS_EXAMPLES=ON
 cmake --build build --target mems_parallel_plate
-ctest --test-dir build -R mems_parallel_plate_example --output-on-failure
 ```
 
 In ParaView the excluded conductor interiors appear as holes in the air mesh.
