@@ -10,12 +10,12 @@ A Fortran finite-element library for the solution of problems in electrostatics.
 
 | Category | Functionality | Status | Documentation | Examples |
 |-----------|---------------|----------|---------------|----------|
-| Static Analysis | 2D `-div(epsilon * grad(phi)) = rho` per unit depth, sparse CSR assembly and solve | ✅ | ✅ | ✅ |
+| Static Analysis | 2D $-\nabla \cdot (\varepsilon \nabla \phi) = \rho$ per unit depth, sparse CSR assembly and solve | ✅ | ✅ | ✅ |
 | Elements | Linear and quadratic triangles and quadrilaterals (`triangle3`, `triangle6`, `quadrilateral4`, `quadrilateral9`), mixed meshes | ✅ | ✅ | ✅ |
 | Meshes | Heterogeneous element collections, named node sets and boundary edge selections | ✅ | ✅ | ✅ |
 | Materials & Sources | Element-wise permittivity and volumetric charge density | ✅ | ✅ | ✅ |
 | Boundary Conditions | Prescribed potential, surface charge, normal displacement flux | ✅ | ✅ | ✅ |
-| Field Recovery | Nodal electric field `E = -grad(phi)` with area-weighted averaging | ✅ | ✅ | ✅ |
+| Field Recovery | Nodal electric field $\mathbf{E} = -\nabla \phi$ with area-weighted averaging | ✅ | ✅ | ✅ |
 | Post-Processing | Element operators for electrode charge, capacitance, and force evaluation | ✅ | ✅ | ✅ |
 | Gmsh Input | ASCII MSH 2.x and 4.1 import with physical-group boundaries | ✅ | ✅ | ✅ |
 | ParaView Output | VTK XML unstructured grid (`.vtu`) with potential and field | ✅ | ✅ | ✅ |
@@ -129,7 +129,7 @@ target_link_libraries(your_target PRIVATE electrostatics)
 
 ### Minimal Program
 The following program solves a single-element problem whose solution is
-`phi = x` volts, then writes ParaView and CSV output.
+$\phi = x$ volts, then writes ParaView and CSV output.
 
 ```fortran
 program example
@@ -173,7 +173,13 @@ end program
 
 ### Static Solver
 `solve_static` solves the 2D equation
-`-div(epsilon * grad(phi)) = rho` per unit out-of-plane depth. The solver is
+
+$$
+-\nabla \cdot \left( \varepsilon \nabla \phi \right) = \rho
+$$
+
+per unit out-of-plane depth, where $\phi$ is the potential, $\varepsilon$ the
+permittivity, and $\rho$ the charge density. The solver is
 unit agnostic: the units of permittivity, charge density, and coordinates must
 simply be consistent. In SI units permittivity is absolute (F/m), charge
 density is volumetric (C/m³), coordinates are in metres, and potential is in
@@ -201,8 +207,9 @@ Gauss rule in each reference direction is used (with a Duffy transform for
 triangles). Jacobians are checked at the integration points; users must also
 ensure curved elements are valid everywhere. Elements are integrated in
 parallel with OpenMP; assembly uses sparse CSR storage and linalg's sparse
-linear solver. The post-solve residual norm must be at most `sqrt(epsilon)`
-times the right-hand-side norm, where `epsilon` is the machine precision.
+linear solver. The post-solve residual norm must be at most
+$\sqrt{\epsilon_{\text{mach}}}$ times the right-hand-side norm, where
+$\epsilon_{\text{mach}}$ is the machine precision.
 
 Element slots and node indices are one-based; material and charge arrays
 follow element-slot order. Use `mesh%boundary_nodes(name)` and
@@ -221,8 +228,8 @@ Each condition supplies one constant value. A condition set owns copies added
 with `add`; changing the original condition does not change the set. Use
 `clear` and add updated conditions for another solve. Prescribed potentials
 at a shared node must agree; flux loads accumulate. Positive surface charge
-contributes positively to the load. Positive outward `D dot n` contributes
-negatively, since `D = -epsilon * grad(phi)`. Curved edges use four-point
+contributes positively to the load. Positive outward $\mathbf{D} \cdot \mathbf{n}$
+contributes negatively, since $\mathbf{D} = -\varepsilon \nabla \phi$. Curved edges use four-point
 Gauss quadrature and must be regular everywhere; only quadrature points are
 checked. Boundary loads at fixed nodes affect reactions, which the solver
 does not return.
@@ -251,7 +258,7 @@ All imported boundary groups must consist of exterior edges of a consistent
 interpolation order.
 
 ### ParaView and CSV Output
-`recover_electric_field` computes the electric field `E = -grad(phi)` at the
+`recover_electric_field` computes the electric field $\mathbf{E} = -\nabla \phi$ at the
 interpolation nodes of each 2D element, then averages contributions at
 shared nodes using element area as the weight. Its units are those of the
 potential divided by those of the coordinates (V/m for SI models). This nodal
@@ -326,7 +333,7 @@ extrusion does not model fringing at the ends of that depth or mechanical
 deformation.
 
 The example obtains electrode charge from the finite-element reactions and
-capacitance from `Q/V`. It integrates the one-sided Maxwell stress on both
+capacitance from $C = Q/V$. It integrates the one-sided Maxwell stress on both
 faces of the upper plate to report the attractive force. It also prints ideal
 parallel-plate estimates for comparison and writes `mems_parallel_plate.vtu`
 and `mems_parallel_plate.csv` to `examples/output/`, relative to the working
@@ -356,7 +363,8 @@ For the supplied mesh, doubling the subdivisions changed capacitance by about
 geometry or seeking tighter accuracy.
 
 The plot below shows the field magnitude and the 50 to 250 V equipotentials at
-the free end of the plates. The field is uniform at 300 V / 4 µm = 75 V/µm
+the free end of the plates. The field is uniform at
+$V/g = 300\ \text{V} / 4\ \mu\text{m} = 75\ \text{V}/\mu\text{m}$
 within the gap and fringes around the plate ends.
 
 ![Parallel-plate field magnitude at the plate ends](images/mems_parallel_plate_field.png)
@@ -387,12 +395,29 @@ boundary has zero normal flux.
 
 The driver reports the electrode charges in fC, the capacitance in fF, and the
 electrostatic force on the rotor in µN, alongside ideal parallel-plate comb
-estimates that neglect fringing. The force is evaluated by virtual work: the
-rotor boundary nodes are displaced by a small amount and the change in the
-co-energy of the adjacent elements is differenced. Unlike a surface
+estimates that neglect fringing. The force is evaluated by virtual work. At
+constant potential, the force on the rotor is the derivative of the
+co-energy with respect to a rigid rotor displacement $\mathbf{u}$:
+
+$$
+\mathbf{F} = \frac{\partial W^{\ast}}{\partial \mathbf{u}}, \qquad
+W^{\ast} = \frac{t}{2} \boldsymbol{\phi}^{T} \mathbf{K} \boldsymbol{\phi}
+$$
+
+where $t$ is the out-of-plane depth and $\mathbf{K}$ the assembled stiffness
+matrix. Only elements touching the rotor change when its boundary nodes are
+displaced, so the derivative is a central difference of those element
+matrices. Unlike a surface
 Maxwell-stress integral of the recovered nodal field, this is not degraded by
 the field singularities at the finger corners, where most of the axial force
-originates.
+originates. The ideal comb, with $N$ rotor fingers, gap $g$, and overlap
+$x_0$, has
+
+$$
+C_{\text{ideal}} = \frac{2 N \varepsilon_0 t x_0}{g}, \qquad
+F_{\text{ideal}} = \frac{1}{2} V^2 \frac{\partial C_{\text{ideal}}}{\partial x_0}
+= \frac{N \varepsilon_0 t V^2}{g}
+$$
 
 | Quantity | Finite element | Ideal comb |
 |----------|----------------|------------|
@@ -430,7 +455,8 @@ field is concentrated around the comb on the right-hand end of the sled.
 ![Comb-drive potential](images/comb_drive_potential.png)
 
 The close-up shows the field magnitude between the fingers. It is nearly
-uniform at 300 V / 2 µm = 150 V/µm in the overlap region, with peaks at the
+uniform at $V/g = 300\ \text{V} / 2\ \mu\text{m} = 150\ \text{V}/\mu\text{m}$
+in the overlap region, with peaks at the
 finger corners and a rapid decay beyond the finger tips.
 
 ![Comb-drive field magnitude between the fingers](images/comb_drive_field.png)
