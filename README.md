@@ -180,8 +180,8 @@ per unit out-of-plane depth, where $\phi$ is the potential, $\varepsilon$ the
 permittivity, and $\rho$ the charge density. The solver is
 unit agnostic: the units of permittivity, charge density, and coordinates must
 simply be consistent. In SI units permittivity is absolute (F/m), charge
-density is volumetric (C/m³), coordinates are in metres, and potential is in
-volts. Expressing a micro-scale model in micrometres, with permittivity in
+density is volumetric (C/m³), coordinates are in meters, and potential is in
+volts. Expressing a micro-scale model in micrometers, with permittivity in
 F/µm, keeps values closer to unity. Materials and charge density are constant
 within each element. Prescribed nodal potentials and constant-per-edge surface
 charge or normal displacement flux are supported; unspecified boundary fluxes
@@ -341,7 +341,7 @@ The file includes both potential and recovered electric-field vectors. For
 equipotentials, try contour values of 50, 100, 150, 200, and 250 V; the
 150 V contour crosses the center of the gap. For field lines, a line seed
 from `(0.0001, 0.00000215, 0)` to
-`(0.0019, 0.00000215, 0)` metres lies inside the gap. In Stream Tracer, use
+`(0.0019, 0.00000215, 0)` meters lies inside the gap. In Stream Tracer, use
 length units for integration steps and try an initial step of `1e-7` m and
 a maximum step of `2e-7` m; adjust the propagation length and seed density
 as needed. A glyph scale factor near `1e-14` is a useful starting point when
@@ -377,7 +377,7 @@ kernel to subtract the conductors from the air region and writes a quadratic
 (`triangle6`/`line3`) MSH 4.1 mesh, refined near the conductor edges. The
 conductor outlines become the `stator_electrode` and `rotor_electrode`
 physical groups, and the outer edge becomes `outer`. The model is built in
-micrometres. Because the solver is unit agnostic,
+micrometers. Because the solver is unit agnostic,
 [`comb_drive_example.f90`](examples/complete/comb_drive_example.f90) keeps
 the coordinates in µm and uses the permittivity of free space in F/µm, so the
 potential is in V and the electric field is in V/µm. The stator is held at
