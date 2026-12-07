@@ -19,23 +19,6 @@ set(ELECTROSTATICS_SOURCES
 include(FetchContent)
 find_package(OpenMP REQUIRED COMPONENTS Fortran)
 find_package(linalg 3.0 QUIET)
-find_package(nonlin 3.1 QUIET)
-find_package(diffeq 3.3 QUIET)
-find_package(autodiff 1.1 QUIET)
-
-if (NOT autodiff_FOUND)
-    FetchContent_Declare(
-        autodiff
-        GIT_REPOSITORY "https://github.com/jchristopherson/autodiff"
-        GIT_TAG main
-    )
-    FetchContent_MakeAvailable(autodiff)
-    set(AUTODIFF_LIBRARIES autodiff)
-    set(BUILD_AUTODIFF TRUE)
-else()
-    set(AUTODIFF_LIBRARIES autodiff::autodiff)
-    set(BUILD_AUTODIFF FALSE)
-endif()
 
 if (NOT linalg_FOUND)
     message(STATUS "LINALG could not be found.  A reference version will be employed.")
@@ -51,44 +34,12 @@ else()
     set(BUILD_LINALG FALSE)
 endif()
 
-if (NOT nonlin_FOUND)
-    message(STATUS "NONLIN could not be found.  A reference version will be employed.")
-    FetchContent_Declare(
-        nonlin
-        GIT_REPOSITORY "https://github.com/jchristopherson/nonlin"
-    )
-    FetchContent_MakeAvailable(nonlin)
-    set(NONLIN_LIBRARIES nonlin)
-    set(BUILD_NONLIN TRUE)
-else()
-    set(NONLIN_LIBRARIES nonlin::nonlin)
-    set(BUILD_NONLIN FALSE)
-endif()
-
-if (NOT diffeq_FOUND)
-    message(STATUS "DIFFEQ could not be found.  A reference version will be employed.")
-    FetchContent_Declare(
-        diffeq
-        GIT_REPOSITORY "https://github.com/jchristopherson/diffeq"
-        GIT_TAG main
-    )
-    FetchContent_MakeAvailable(diffeq)
-    set(DIFFEQ_LIBRARIES diffeq)
-    set(BUILD_DIFFEQ TRUE)
-else()
-    set(DIFFEQ_LIBRARIES diffeq::diffeq)
-    set(BUILD_DIFFEQ FALSE)
-endif()
-
 # Build
 add_library(${PROJECT_NAME} ${ELECTROSTATICS_SOURCES})
 target_link_libraries(
     ${PROJECT_NAME}
     PUBLIC
-    ${NONLIN_LIBRARIES}
     ${LINALG_LIBRARIES}
-    ${DIFFEQ_LIBRARIES}
-    ${AUTODIFF_LIBRARIES}
 )
 if (OpenMP_Fortran_FOUND)
     target_link_libraries(${PROJECT_NAME} PUBLIC OpenMP::OpenMP_Fortran)
@@ -139,51 +90,15 @@ install(
 install(DIRECTORY ${ELECTROSTATICS_MOD_DIR} DESTINATION ${CMAKE_INSTALL_MODULEDIR})
 
 if (${BUILD_SHARED_LIBS})
-    if (${BUILD_AUTODIFF})
-        install(TARGETS ${AUTODIFF_LIBRARIES}
-            RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
-            LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
-        )
-    endif()
     if (${BUILD_LINALG})
         install(TARGETS ${LINALG_LIBRARIES}
-            RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
-            LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
-        )
-    endif()
-    if (${BUILD_DIFFEQ})
-        install(TARGETS ${DIFFEQ_LIBRARIES}
-            RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
-            LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
-        )
-    endif()
-    if (${BUILD_NONLIN})
-        install(TARGETS ${NONLIN_LIBRARIES}
             RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
             LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
         )
     endif()
 else()
-    if (${BUILD_AUTODIFF})
-        install(TARGETS ${AUTODIFF_LIBRARIES}
-            RUNTIME DESTINATION ${CMAKE_INSTALL_LIBDIR}
-            LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
-        )
-    endif()
     if (${BUILD_LINALG})
         install(TARGETS ${LINALG_LIBRARIES}
-            RUNTIME DESTINATION ${CMAKE_INSTALL_LIBDIR}
-            LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
-        )
-    endif()
-    if (${BUILD_DIFFEQ})
-        install(TARGETS ${DIFFEQ_LIBRARIES}
-            RUNTIME DESTINATION ${CMAKE_INSTALL_LIBDIR}
-            LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
-        )
-    endif()
-    if (${BUILD_NONLIN})
-        install(TARGETS ${NONLIN_LIBRARIES}
             RUNTIME DESTINATION ${CMAKE_INSTALL_LIBDIR}
             LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
         )

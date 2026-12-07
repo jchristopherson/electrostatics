@@ -21,10 +21,8 @@ A Fortran finite-element library for the solution of problems in electrostatics.
 | ParaView Output | VTK XML unstructured grid (`.vtu`) with potential and field | ✅ | ✅ | ✅ |
 | CSV Output | Nodal coordinates, potential, and field | ✅ | ✅ | ✅ |
 | Parallel Execution | OpenMP element integration and field recovery, progress callbacks | ✅ | ✅ | ✅ |
-| Extensibility | Custom elements, boundary conditions, and output writers | ✅ | ✅ | ❌ |
 | Robin Boundaries | Mixed potential/flux conditions | ❌ | ❌ | ❌ |
 | Nonlinear Materials | Field-dependent permittivity | ❌ | ❌ | ❌ |
-| Transient Analysis | Conductive electroquasistatic charge relaxation | ❌ | ❌ | ❌ |
 | 3D Analysis | Solid elements and 3D solver | ❌ | ❌ | ❌ |
 
 ## Documentation
@@ -311,13 +309,6 @@ order expected by its VTK cell type. Element `matrices` and `field` implementati
 must be safe to call concurrently for different elements, because the solver
 and field recovery use OpenMP. Public routines terminate with `error stop` on
 invalid inputs or detected failures.
-
-### Planned Work and Limitations
-Robin boundaries, nonlinear materials, 3D solving, and transient analysis are
-not yet implemented. The intended transient model is
-conductive electroquasistatic
-charge relaxation. The existing diffeq, nonlin and autodiff dependencies are
-not yet used by the static solver.
 
 ## Examples
 
