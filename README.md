@@ -4,7 +4,6 @@ A Fortran finite-element library for the solution of problems in electrostatics.
 ## Status
 [![CMake](https://github.com/jchristopherson/electrostatics/actions/workflows/cmake.yml/badge.svg)](https://github.com/jchristopherson/electrostatics/actions/workflows/cmake.yml)
 [![Actions Status](https://github.com/jchristopherson/electrostatics/workflows/fpm/badge.svg)](https://github.com/jchristopherson/electrostatics/actions)
-[![doc-deployment](https://github.com/jchristopherson/electrostatics/actions/workflows/doc-deployment.yml/badge.svg)](https://github.com/jchristopherson/electrostatics/actions/workflows/doc-deployment.yml)
 
 ## Feature Matrix
 
