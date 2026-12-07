@@ -31,6 +31,11 @@ name = "mems_parallel_plate"
 source-dir = "examples"
 main = "mems_parallel_plate.f90"
 
+[[example]]
+name = "comb_drive_example"
+source-dir = "examples/complete"
+main = "comb_drive_example.f90"
+
 [[test]]
 name = "electrostatics_static_tests"
 source-dir = "test"

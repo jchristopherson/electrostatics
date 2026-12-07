@@ -28,17 +28,17 @@ program comb_drive_example
     real(real64), parameter :: gap = 2.0d0
     real(real64), parameter :: overlap = 15.0d0
     real(real64), parameter :: depth = 20.0d0
+    real(real64), parameter :: step = 1.0d-4
+        !! Virtual rotor displacement in um.
     integer, parameter :: rotor_fingers = 8
     character(len=*), parameter :: mesh_file = "examples/complete/output/comb_drive.msh"
     character(len=*), parameter :: vtu_file = "examples/complete/output/comb_drive.vtu"
     character(len=*), parameter :: csv_file = "examples/complete/output/comb_drive.csv"
-    real(real64) :: ke(6,6), fe(6), reaction(6)
+    real(real64) :: ke(6,6), ke_minus(6,6), fe(6), reaction(6), xy(2,6)
     real(real64) :: stator_charge, rotor_charge, capacitance, force(2)
-    real(real64) :: tangent(2), normal(2), edge_length, centroid(2)
     real(real64) :: ideal_capacitance, ideal_force
     real(real64), allocatable :: phi(:), field(:,:), permittivity(:), rho(:)
     integer, allocatable :: stator_nodes(:), rotor_nodes(:), nodes(:)
-    integer, allocatable :: rotor_edges(:,:), conn(:,:)
     logical, allocatable :: stator_mask(:), rotor_mask(:)
     type(gmsh_file) :: gmsh
     type(finite_element_mesh) :: mesh
@@ -46,7 +46,7 @@ program comb_drive_example
     type(potential_condition) :: potential_bc
     type(vtu_writer) :: vtu
     type(csv_writer) :: csv
-    integer :: nnode, nelem, e, a, k, m, b
+    integer :: nnode, nelem, e, a, k
 
     call gmsh%read(mesh_file)
     call gmsh%import_mesh(mesh)
@@ -54,7 +54,6 @@ program comb_drive_example
     nelem = size(mesh%elements)
     stator_nodes = mesh%boundary_nodes("stator_electrode")
     rotor_nodes = mesh%boundary_nodes("rotor_electrode")
-    rotor_edges = mesh%boundary_edges("rotor_electrode")
     allocate(stator_mask(nnode), rotor_mask(nnode), source=.false.)
     stator_mask(stator_nodes) = .true.
     rotor_mask(rotor_nodes) = .true.
@@ -72,13 +71,11 @@ program comb_drive_example
 
     ! Element residuals at constrained nodes are electrode charges per unit
     ! depth. The rotor and stator charges should balance.
-    allocate(conn(6,nelem))
     stator_charge = 0.0d0
     rotor_charge = 0.0d0
     do e = 1, nelem
         nodes = mesh%elements(e)%element%connectivity()
         if (size(nodes) /= 6) error stop "expected triangle6 elements"
-        conn(:,e) = nodes
         call mesh%elements(e)%element%matrices( &
             mesh%coordinates(:,nodes), eps0, 0.0d0, ke, fe)
         reaction = matmul(ke, phi(nodes)) - fe
@@ -91,30 +88,33 @@ program comb_drive_example
     end do
     capacitance = stator_charge/voltage
 
-    ! Maxwell stress on the rotor boundary gives the electrostatic force.
-    ! Each boundary edge is a three-node Simpson segment; its normal points
-    ! from the rotor into the adjacent air element. The numerical stress is
-    ! in J/um**3, so the integrated force is in J/um, where 1 J/um = 1e6 N
-    ! and 1 N = 1e6 uN.
-    allocate(field(2,nnode))
-    call recover_electric_field(mesh, phi, field)
+    ! Virtual work gives the electrostatic force on the rotor. At constant
+    ! potential the force is the derivative of the co-energy
+    ! W = depth*phi'*K*phi/2 with respect to a rigid rotor displacement. Only
+    ! elements touching the rotor change when its boundary nodes are moved,
+    ! and a central difference of their matrices gives dW/dx and dW/dy. Unlike
+    ! a surface Maxwell-stress integral, this is not degraded by the field
+    ! singularities at the finger corners. W is in J and coordinates are in
+    ! um, so the force is in J/um, where 1 J/um = 1e6 N and 1 N = 1e6 uN.
     force = 0.0d0
-    do k = 1, size(rotor_edges,2)
-        a = rotor_edges(1,k)
-        b = rotor_edges(2,k)
-        m = rotor_edges(3,k)
-        tangent = mesh%coordinates(:,b) - mesh%coordinates(:,a)
-        edge_length = norm2(tangent)
-        normal = [tangent(2), -tangent(1)]/edge_length
-        e = adjacent_element(a, b)
-        centroid = sum(mesh%coordinates(:,conn(:,e)), dim=2)/6.0d0
-        if (dot_product(normal, centroid-mesh%coordinates(:,m)) < 0.0d0) &
-            normal = -normal
-        force = force + depth*edge_length/6.0d0* &
-            (traction(field(:,a), normal) + 4.0d0*traction(field(:,m), normal) &
-            + traction(field(:,b), normal))
+    do e = 1, nelem
+        nodes = mesh%elements(e)%element%connectivity()
+        if (.not. any(rotor_mask(nodes))) cycle
+        do k = 1, 2
+            xy = mesh%coordinates(:,nodes)
+            where (rotor_mask(nodes)) xy(k,:) = xy(k,:) + step
+            call mesh%elements(e)%element%matrices(xy, eps0, 0.0d0, ke, fe)
+            where (rotor_mask(nodes)) xy(k,:) = xy(k,:) - 2.0d0*step
+            call mesh%elements(e)%element%matrices(xy, eps0, 0.0d0, &
+                ke_minus, fe)
+            force(k) = force(k) + 0.5d0*depth*dot_product(phi(nodes), &
+                matmul(ke - ke_minus, phi(nodes)))/(2.0d0*step)
+        end do
     end do
     force = force*1.0d12
+
+    allocate(field(2,nnode))
+    call recover_electric_field(mesh, phi, field)
 
     ! The ideal comb has two gaps per rotor finger, each with an overlap of
     ! x = 15 um. Fringing is neglected in these estimates.
@@ -141,32 +141,6 @@ program comb_drive_example
     call csv%write(csv_file, mesh, phi, field)
     print '(a)', "Wrote comb_drive.vtu and comb_drive.csv"
 contains
-! ------------------------------------------------------------------------------
-    integer function adjacent_element(a, b) result(index)
-        !! Returns the element containing both nodes of a boundary edge.
-        integer, intent(in) :: a
-            !! First corner node of the edge.
-        integer, intent(in) :: b
-            !! Second corner node of the edge.
-        do index = 1, size(conn,2)
-            if (any(conn(:,index) == a) .and. any(conn(:,index) == b)) return
-        end do
-        error stop "boundary edge has no adjacent element"
-    end function
-
-! ------------------------------------------------------------------------------
-    pure function traction(field_value, normal) result(stress)
-        !! Returns the Maxwell traction T.n for a field and unit normal.
-        real(real64), intent(in) :: field_value(2)
-            !! Electric field in V/um.
-        real(real64), intent(in) :: normal(2)
-            !! Unit normal pointing into the air.
-        real(real64) :: stress(2)
-            !! Traction in J/um**3.
-        stress = eps0*(dot_product(field_value,normal)*field_value - &
-            0.5d0*dot_product(field_value,field_value)*normal)
-    end function
-
 ! ------------------------------------------------------------------------------
     subroutine progress(stage, completed, total)
         !! Reports completion of each solver stage.
