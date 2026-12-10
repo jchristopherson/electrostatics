@@ -18,7 +18,7 @@ set(ELECTROSTATICS_SOURCES
 # Dependencies
 include(FetchContent)
 find_package(OpenMP REQUIRED COMPONENTS Fortran)
-find_package(linalg 3.0 QUIET)
+find_package(linalg 4.0 QUIET)
 
 if (NOT linalg_FOUND)
     message(STATUS "LINALG could not be found.  A reference version will be employed.")
